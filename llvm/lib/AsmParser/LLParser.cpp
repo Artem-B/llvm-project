@@ -479,6 +479,7 @@ bool LLParser::validateEndOfModule(bool UpgradeDebugInfo) {
   UpgradeCFIFunctionsMetadata(*M);
   UpgradeNVVMAnnotations(*M);
   UpgradeSectionAttributes(*M);
+  UpgradeAtomicMetadata(*M);
   copyModuleAttrToFunctions(*M);
 
   if (!Slots)
@@ -2443,7 +2444,7 @@ bool LLParser::parseMetadataAttachment(unsigned &Kind, MDNode *&MD) {
   assert(Lex.getKind() == lltok::MetadataVar && "Expected metadata attachment");
 
   std::string Name = Lex.getStrVal();
-  Kind = M->getMDKindID(UpgradeMetadataID(Name));
+  Kind = M->getMDKindID(Name);
   Lex.Lex();
 
   return parseMDNode(MD);

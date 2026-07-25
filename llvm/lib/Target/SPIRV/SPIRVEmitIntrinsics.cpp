@@ -3013,8 +3013,7 @@ void SPIRVEmitIntrinsicsImpl::insertSpirvDecorations(Instruction *I,
     if (I->hasMetadata("amdgpu.no.remote.memory"))
       MDs.push_back(MDNode::get(
           Ctx, {US, MDString::get(Ctx, "amdgpu.no.remote.memory")}));
-    if (I->hasMetadata(LLVMContext::MD_atomic_ignore_denormal_mode) ||
-        I->hasMetadata("amdgpu.ignore.denormal.mode"))
+    if (I->hasMetadata(LLVMContext::MD_atomic_ignore_denormal_mode))
       MDs.push_back(MDNode::get(
           Ctx, {US, MDString::get(Ctx, "atomic.ignore.denormal.mode")}));
     if (!MDs.empty())

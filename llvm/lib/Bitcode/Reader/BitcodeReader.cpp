@@ -7316,6 +7316,8 @@ Error BitcodeReader::materializeModule() {
 
   UpgradeNVVMAnnotations(*TheModule);
 
+  UpgradeAtomicMetadata(*TheModule);
+
   UpgradeARCRuntime(*TheModule);
 
   copyModuleAttrToFunctions(*TheModule);

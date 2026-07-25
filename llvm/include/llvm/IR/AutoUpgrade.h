@@ -85,8 +85,10 @@ namespace llvm {
   /// Otherwise return the \p TBAANode itself.
   LLVM_ABI MDNode *UpgradeTBAANode(MDNode &TBAANode);
 
-  /// Upgrade metadata identifier if it was renamed.
-  LLVM_ABI StringRef UpgradeMetadataID(StringRef Name);
+  /// Upgrade legacy metadata attached to atomic instructions, i.e. the AMDGPU
+  /// specific \c !amdgpu.ignore.denormal.mode which was generalized into
+  /// \c !atomic.ignore.denormal.mode.
+  LLVM_ABI void UpgradeAtomicMetadata(Module &M);
 
   /// This is an auto-upgrade for bitcast between pointers with different
   /// address spaces: the instruction is replaced by a pair ptrtoint+inttoptr.

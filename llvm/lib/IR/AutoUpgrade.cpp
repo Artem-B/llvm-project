@@ -5991,12 +5991,6 @@ void llvm::UpgradeCallsToIntrinsic(Function *F) {
   }
 }
 
-StringRef llvm::UpgradeMetadataID(StringRef Name) {
-  if (Name == "amdgpu.ignore.denormal.mode")
-    return "atomic.ignore.denormal.mode";
-  return Name;
-}
-
 MDNode *llvm::UpgradeTBAANode(MDNode &MD) {
   const unsigned NumOperands = MD.getNumOperands();
   if (NumOperands == 0)
@@ -6773,7 +6767,52 @@ struct AMDGPUUnsafeFPAtomicsUpgradeVisitor
     RMW.setMetadata(LLVMContext::MD_atomic_ignore_denormal_mode, Empty);
   }
 };
+
+/// Replace the AMDGPU specific "amdgpu.ignore.denormal.mode" with the target
+/// independent "atomic.ignore.denormal.mode" it was generalized into.
+struct AtomicIgnoreDenormalModeUpgradeVisitor
+    : public InstVisitor<AtomicIgnoreDenormalModeUpgradeVisitor> {
+  unsigned LegacyKindID;
+
+  AtomicIgnoreDenormalModeUpgradeVisitor(unsigned LegacyKindID)
+      : LegacyKindID(LegacyKindID) {}
+
+  void visitAtomicRMWInst(AtomicRMWInst &RMW) {
+    MDNode *MD = RMW.getMetadata(LegacyKindID);
+    if (!MD)
+      return;
+
+    RMW.setMetadata(LLVMContext::MD_atomic_ignore_denormal_mode, MD);
+    RMW.setMetadata(LegacyKindID, nullptr);
+  }
+};
 } // namespace
+
+/// Return the metadata kind ID \p Name is registered under, if any. Unlike
+/// Module::getMDKindID this does not register \p Name as a side effect, so it
+/// can be used to check whether legacy metadata is present at all.
+static std::optional<unsigned> lookupMDKindID(const Module &M, StringRef Name) {
+  SmallVector<StringRef, 64> Names;
+  M.getMDKindNames(Names);
+  for (auto [ID, KindName] : enumerate(Names))
+    if (KindName == Name)
+      return ID;
+  return std::nullopt;
+}
+
+void llvm::UpgradeAtomicMetadata(Module &M) {
+  // Only atomicrmw ever carried "amdgpu.ignore.denormal.mode", so the name is
+  // deliberately left alone anywhere else rather than being renamed wholesale
+  // as metadata attachments are parsed.
+  std::optional<unsigned> LegacyKindID =
+      lookupMDKindID(M, "amdgpu.ignore.denormal.mode");
+  if (!LegacyKindID)
+    return;
+
+  AtomicIgnoreDenormalModeUpgradeVisitor Visitor(*LegacyKindID);
+  for (Function &F : M)
+    Visitor.visit(F);
+}
 
 void llvm::UpgradeFunctionAttributes(Function &F) {
   // If a function definition doesn't have the strictfp attribute,
