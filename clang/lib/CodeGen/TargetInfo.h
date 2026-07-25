@@ -469,6 +469,17 @@ protected:
                                      CodeGen::CodeGenModule &CGM) const;
 };
 
+/// Attach `!atomic.ignore.denormal.mode` to \p AtomicInst, if it is an
+/// `atomicrmw` the metadata is meaningful for. The metadata only affects
+/// `fadd` on `float`, which is the one case where a target's native FP atomic
+/// may flush denormals inconsistently with the function's denormal mode.
+///
+/// This is shared by the targets whose backends honor the metadata; it does
+/// not itself check whether the user asked for it (see
+/// AtomicOptionKind::IgnoreDenormalMode).
+void addAtomicIgnoreDenormalModeMetadata(CodeGenFunction &CGF,
+                                         llvm::Instruction &AtomicInst);
+
 std::unique_ptr<TargetCodeGenInfo>
 createDefaultTargetCodeGenInfo(CodeGenModule &CGM);
 

@@ -311,17 +311,9 @@ bool NVPTXTargetCodeGenInfo::shouldEmitStaticExternCAliases() const {
 void NVPTXTargetCodeGenInfo::setTargetAtomicMetadata(
     CodeGenFunction &CGF, llvm::Instruction &AtomicInst,
     const AtomicExpr *AE) const {
-  auto *RMW = dyn_cast<llvm::AtomicRMWInst>(&AtomicInst);
-  if (!RMW)
-    return;
-
   AtomicOptions AO = CGF.CGM.getAtomicOpts();
-  llvm::MDNode *Empty = llvm::MDNode::get(CGF.getLLVMContext(), {});
-  if (AO.getOption(clang::AtomicOptionKind::IgnoreDenormalMode) &&
-      RMW->getOperation() == llvm::AtomicRMWInst::FAdd &&
-      RMW->getType()->isFloatTy()) {
-    RMW->setMetadata(llvm::LLVMContext::MD_atomic_ignore_denormal_mode, Empty);
-  }
+  if (AO.getOption(clang::AtomicOptionKind::IgnoreDenormalMode))
+    addAtomicIgnoreDenormalModeMetadata(CGF, AtomicInst);
 }
 
 StringRef NVPTXTargetCodeGenInfo::getLLVMSyncScopeStr(
