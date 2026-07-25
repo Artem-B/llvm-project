@@ -54,6 +54,11 @@ Makes programs 10x faster by doing Special New Thing.
 
 ### Changes to the LLVM IR
 
+* Introduced the generic `!atomic.ignore.denormal.mode` metadata for
+  floating-point `atomicrmw` instructions, generalizing the previously
+  AMDGPU-specific `!amdgpu.ignore.denormal.mode`. Old IR using the previous
+  name is automatically upgraded.
+
 ### Changes to LLVM infrastructure
 
 ### Changes to building LLVM
