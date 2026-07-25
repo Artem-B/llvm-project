@@ -161,10 +161,13 @@ TargetCodeGenInfo::getLLVMSyncScopeID(const LangOptions &LangOpts,
 }
 
 void CodeGen::addAtomicIgnoreDenormalModeMetadata(
-    CodeGenFunction &CGF, llvm::Instruction &AtomicInst) {
+    CodeGenFunction &CGF, llvm::Instruction &AtomicInst, bool AllowHalf) {
   auto *RMW = dyn_cast<llvm::AtomicRMWInst>(&AtomicInst);
-  if (!RMW || RMW->getOperation() != llvm::AtomicRMWInst::FAdd ||
-      !RMW->getType()->isFloatTy())
+  if (!RMW || RMW->getOperation() != llvm::AtomicRMWInst::FAdd)
+    return;
+
+  llvm::Type *Ty = RMW->getType();
+  if (!Ty->isFloatTy() && !(AllowHalf && Ty->isHalfTy()))
     return;
 
   RMW->setMetadata(llvm::LLVMContext::MD_atomic_ignore_denormal_mode,

@@ -6800,18 +6800,34 @@ static std::optional<unsigned> lookupMDKindID(const Module &M, StringRef Name) {
   return std::nullopt;
 }
 
+// Only atomicrmw ever carried "amdgpu.ignore.denormal.mode", so the name is
+// deliberately left alone anywhere else rather than being renamed wholesale as
+// metadata attachments are parsed.
+static constexpr StringRef LegacyIgnoreDenormalModeName =
+    "amdgpu.ignore.denormal.mode";
+
 void llvm::UpgradeAtomicMetadata(Module &M) {
-  // Only atomicrmw ever carried "amdgpu.ignore.denormal.mode", so the name is
-  // deliberately left alone anywhere else rather than being renamed wholesale
-  // as metadata attachments are parsed.
   std::optional<unsigned> LegacyKindID =
-      lookupMDKindID(M, "amdgpu.ignore.denormal.mode");
+      lookupMDKindID(M, LegacyIgnoreDenormalModeName);
   if (!LegacyKindID)
     return;
 
   AtomicIgnoreDenormalModeUpgradeVisitor Visitor(*LegacyKindID);
   for (Function &F : M)
     Visitor.visit(F);
+}
+
+void llvm::UpgradeAtomicMetadata(Function &F) {
+  const Module *M = F.getParent();
+  if (!M)
+    return;
+
+  std::optional<unsigned> LegacyKindID =
+      lookupMDKindID(*M, LegacyIgnoreDenormalModeName);
+  if (!LegacyKindID)
+    return;
+
+  AtomicIgnoreDenormalModeUpgradeVisitor(*LegacyKindID).visit(F);
 }
 
 void llvm::UpgradeFunctionAttributes(Function &F) {

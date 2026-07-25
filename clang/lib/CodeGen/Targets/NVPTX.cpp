@@ -313,7 +313,7 @@ void NVPTXTargetCodeGenInfo::setTargetAtomicMetadata(
     const AtomicExpr *AE) const {
   AtomicOptions AO = CGF.CGM.getAtomicOpts();
   if (AO.getOption(clang::AtomicOptionKind::IgnoreDenormalMode))
-    addAtomicIgnoreDenormalModeMetadata(CGF, AtomicInst);
+    addAtomicIgnoreDenormalModeMetadata(CGF, AtomicInst, /*AllowHalf=*/true);
 }
 
 StringRef NVPTXTargetCodeGenInfo::getLLVMSyncScopeStr(
