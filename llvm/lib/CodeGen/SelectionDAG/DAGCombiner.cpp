@@ -25299,11 +25299,96 @@ SDValue DAGCombiner::combineStoreConcatTruncVector(StoreSDNode *ST) {
   return DAG.getNode(ISD::TokenFactor, DL, MVT::Other, LoSt, HiSt);
 }
 
+// BUILD_VECTOR implicitly truncates promoted integer operands. If each group
+// of lanes reconstructs a whole operand in little-endian order, keep it intact.
+// <4 x i8> [X, X >> 8, Y, Y >> 8] -> bitcast <2 x i16> [X, Y].
+static SDValue getReconstructedVectorParts(SDNode *N, SelectionDAG &DAG) {
+  EVT VT = N->getValueType(0);
+  EVT SrcVT = N->getOperand(0).getValueType();
+  unsigned NumElts = N->getNumOperands();
+  unsigned EltBits = VT.getScalarSizeInBits();
+  unsigned SrcBits = SrcVT.getScalarSizeInBits();
+  if (SrcBits <= EltBits || SrcBits % EltBits)
+    return SDValue();
+  unsigned Factor = SrcBits / EltBits;
+  if (NumElts % Factor)
+    return SDValue();
+
+  SmallVector<SDValue, 8> Parts;
+  for (unsigned I = 0; I != NumElts; I += Factor) {
+    SDValue Part = N->getOperand(I);
+    for (unsigned J = 1; J != Factor; ++J) {
+      auto Shift = m_SpecificInt(J * EltBits);
+      if (!sd_match(N->getOperand(I + J), m_Srl(m_Specific(Part), Shift)))
+        return SDValue();
+    }
+    Parts.push_back(Part);
+  }
+
+  if (Parts.size() == 1)
+    return Parts.front();
+  EVT WideVT = EVT::getVectorVT(*DAG.getContext(), SrcVT, Parts.size());
+  const TargetLowering &TLI = DAG.getTargetLoweringInfo();
+  if (!TLI.isTypeLegal(WideVT) ||
+      !TLI.isOperationLegalOrCustom(ISD::BUILD_VECTOR, WideVT))
+    return SDValue();
+  return DAG.getBuildVector(WideVT, SDLoc(N), Parts);
+}
+
+// Prove the entire shuffle returns the original wide vector. Its second
+// operand is a padded bitcast of a single lane extracted from that vector.
+static SDValue getIdentityShuffleSource(ShuffleVectorSDNode *SV) {
+  SDValue LHS = SV->getOperand(0);
+  SDValue RHS = SV->getOperand(1);
+  if (LHS.getOpcode() != ISD::BITCAST || RHS.getOpcode() != ISD::CONCAT_VECTORS)
+    return SDValue();
+  SDValue Vec = LHS.getOperand(0);
+  EVT VT = Vec.getValueType();
+  SDValue Chunk = RHS.getOperand(0);
+  if (!VT.isFixedLengthVector() || Chunk.getOpcode() != ISD::BITCAST)
+    return SDValue();
+  SDValue Ext = Chunk.getOperand(0);
+  if (Ext.getOpcode() != ISD::EXTRACT_VECTOR_ELT || Ext.getOperand(0) != Vec ||
+      Ext.getValueType() != VT.getVectorElementType())
+    return SDValue();
+  auto *Idx = dyn_cast<ConstantSDNode>(Ext.getOperand(1));
+  unsigned Scale = Chunk.getValueType().getVectorNumElements();
+  SmallVector<int> Mask;
+  if (!Idx || !widenShuffleMaskElts(Scale, SV->getMask(), Mask))
+    return SDValue();
+
+  // Each output lane must come from the same lane of Vec, either directly
+  // or through the first chunk of the right operand.
+  int NumElts = VT.getVectorNumElements();
+  for (int I = 0; I != NumElts; ++I) {
+    if (Mask[I] == I)
+      continue;
+    if (Mask[I] != NumElts || Idx->getAPIntValue() != I)
+      return SDValue();
+  }
+  return Vec;
+}
+
 SDValue DAGCombiner::visitSTORE(SDNode *N) {
   StoreSDNode *ST = cast<StoreSDNode>(N);
   SDValue Chain = ST->getChain();
   SDValue Value = ST->getValue();
   SDValue Ptr   = ST->getBasePtr();
+
+  // Before type legalization, the shuffle still identifies the original
+  // lanes. After type legalization, promoted operands expose whole scalars.
+  if (ST->isSimple() && ISD::isNormalStore(ST) && Value.hasOneUse() &&
+      DAG.getDataLayout().isLittleEndian()) {
+    SDValue Wide;
+    if (Level == AfterLegalizeTypes && Value.getOpcode() == ISD::BUILD_VECTOR)
+      Wide = getReconstructedVectorParts(Value.getNode(), DAG);
+    if (!LegalTypes && Value.getOpcode() == ISD::VECTOR_SHUFFLE)
+      Wide = getIdentityShuffleSource(cast<ShuffleVectorSDNode>(Value));
+    if (Wide &&
+        TLI.isStoreBitCastBeneficial(Value.getValueType(), Wide.getValueType(),
+                                     DAG, *ST->getMemOperand()))
+      return DAG.getStore(Chain, SDLoc(N), Wide, Ptr, ST->getMemOperand());
+  }
 
   // If this is a store of a bit convert, store the input value if the
   // resultant store does not need a higher alignment than the original.
@@ -27053,6 +27138,15 @@ SDValue DAGCombiner::reduceBuildVecTruncToBitCast(SDNode *N) {
   // Only for power of two types to be sure that bitcast works well
   if (!isPowerOf2_64(ScalarTypeBitsize))
     return SDValue();
+
+  // A legal vector add can consume the packed value directly. If the add
+  // expands into scalar operations, packing can introduce extra extracts.
+  if (Level == AfterLegalizeTypes && N->hasOneUse() &&
+      N->user_begin()->getOpcode() == ISD::ADD &&
+      TLI.isOperationLegal(ISD::ADD, VT)) {
+    if (SDValue Wide = getReconstructedVectorParts(N, DAG))
+      return DAG.getBitcast(VT, Wide);
+  }
 
   unsigned NumInScalars = N->getNumOperands();
 
